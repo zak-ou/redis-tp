@@ -6,7 +6,8 @@ import { createClient } from 'redis'
 const redis = createClient({ url: process.env.REDIS_URL || 'redis://127.0.0.1:6379' })
 redis.on('error', error => console.error(error.message))
 await redis.connect()
-const versionKey = 'redis-tp:products:version'
+const prefix = process.env.CACHE_PREFIX || 'redis-tp'
+const versionKey = prefix + ':products:version'
 
 const mongo = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/redis_tp')
 const products = mongo.db().collection('products')
@@ -48,7 +49,7 @@ app.get('/products', async (req, res) => {
     ...page, cache, duration: Number((performance.now() - started).toFixed(3))
   })
   const version = await redis.get(versionKey) || '0'
-  const key = 'redis-tp:' + version + ':' + req.originalUrl
+  const key = prefix + ':' + version + ':' + req.originalUrl
   const cached = await redis.get(key)
   if (cached !== null) return reply(JSON.parse(cached), 'HIT')
 
@@ -66,3 +67,4 @@ app.use((error, req, res, next) => {
 
 const port = Number(process.env.PORT || 3000)
 app.listen(port, () => console.log('API sur le port', port))
+
