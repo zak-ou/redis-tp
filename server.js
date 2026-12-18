@@ -25,6 +25,23 @@ app.post('/seed/products', async (req, res) => {
   res.json({ total, inserted: result.upsertedCount })
 })
 
+function integer(value) {
+  return typeof value === 'string' && /^\d+$/.test(value) && Number(value) <= 2147483647
+}
+
+app.get('/products', async (req, res) => {
+  const started = performance.now()
+  const { limit = '10', skip = '0' } = req.query
+  if (!integer(limit) || !integer(skip) || Number(limit) === 0) {
+    return res.status(400).json({ error: 'Entiers attendus avec limit > 0 et skip >= 0' })
+  }
+
+  const items = await products.find({}, { projection: { _id: 0 } })
+    .sort({ id: 1 }).skip(Number(skip)).limit(Number(limit)).toArray()
+  const page = { products: items, limit: Number(limit), skip: Number(skip) }
+  res.json({ ...page, duration: Number((performance.now() - started).toFixed(3)) })
+})
+
 app.use((error, req, res, next) => {
   console.error(error)
   res.status(500).json({ error: 'Erreur interne' })
@@ -32,3 +49,4 @@ app.use((error, req, res, next) => {
 
 const port = Number(process.env.PORT || 3000)
 app.listen(port, () => console.log('API sur le port', port))
+
