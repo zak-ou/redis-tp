@@ -1,6 +1,13 @@
 import express from 'express'
 import { MongoClient } from 'mongodb'
 
+import { createClient } from 'redis'
+
+const redis = createClient({ url: process.env.REDIS_URL || 'redis://127.0.0.1:6379' })
+redis.on('error', error => console.error(error.message))
+await redis.connect()
+const versionKey = 'redis-tp:products:version'
+
 const mongo = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/redis_tp')
 const products = mongo.db().collection('products')
 await products.createIndex({ id: 1 }, { unique: true })
@@ -22,6 +29,7 @@ app.post('/seed/products', async (req, res) => {
       upsert: true
     }
   })))
+  if (result.upsertedCount) await redis.incr(versionKey)
   res.json({ total, inserted: result.upsertedCount })
 })
 
@@ -36,10 +44,19 @@ app.get('/products', async (req, res) => {
     return res.status(400).json({ error: 'Entiers attendus avec limit > 0 et skip >= 0' })
   }
 
+  const reply = (page, cache) => res.json({
+    ...page, cache, duration: Number((performance.now() - started).toFixed(3))
+  })
+  const version = await redis.get(versionKey) || '0'
+  const key = 'redis-tp:' + version + ':' + req.originalUrl
+  const cached = await redis.get(key)
+  if (cached !== null) return reply(JSON.parse(cached), 'HIT')
+
   const items = await products.find({}, { projection: { _id: 0 } })
     .sort({ id: 1 }).skip(Number(skip)).limit(Number(limit)).toArray()
   const page = { products: items, limit: Number(limit), skip: Number(skip) }
-  res.json({ ...page, duration: Number((performance.now() - started).toFixed(3)) })
+  await redis.set(key, JSON.stringify(page), { EX: 60 })
+  reply(page, 'MISS')
 })
 
 app.use((error, req, res, next) => {
@@ -49,4 +66,3 @@ app.use((error, req, res, next) => {
 
 const port = Number(process.env.PORT || 3000)
 app.listen(port, () => console.log('API sur le port', port))
-
